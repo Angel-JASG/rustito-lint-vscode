@@ -2,3 +2,6 @@ build/
 node_modules/
 editors/vscode/out/
 editors/vscode/node_modules/
+
+editors/vscode/bin/
+*.vsix

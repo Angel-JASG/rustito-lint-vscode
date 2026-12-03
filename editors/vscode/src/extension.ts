@@ -1,6 +1,7 @@
 declare function require(name: string): any;
 
 const cp: any = require("child_process");
+const fs: any = require("fs");
 const path: any = require("path");
 import * as vscode from "vscode";
 
@@ -29,8 +30,10 @@ interface Report {
 }
 
 let collection: vscode.DiagnosticCollection;
+let extensionPath = "";
 
 export function activate(context: vscode.ExtensionContext): void {
+  extensionPath = context.extensionUri.fsPath;
   collection = vscode.languages.createDiagnosticCollection("ritolint");
   context.subscriptions.push(collection);
 
@@ -76,16 +79,28 @@ export function deactivate(): void {
   collection?.dispose();
 }
 
+function resolveBinary(): string {
+  const configured = vscode.workspace
+    .getConfiguration("rustito.lint")
+    .get<string>("path", "")
+    .trim();
+  if (configured.length > 0) {
+    return configured;
+  }
+  const bundled = path.join(extensionPath, "bin", "ritolint");
+  if (fs.existsSync(bundled)) {
+    return bundled;
+  }
+  return "ritolint";
+}
+
 function lint(document: vscode.TextDocument): void {
   if (!vscode.workspace.isTrusted) {
     collection.delete(document.uri);
     return;
   }
 
-  const configured = vscode.workspace
-    .getConfiguration("rustito.lint")
-    .get<string>("path", "ritolint");
-  const binary = configured.trim().length > 0 ? configured : "ritolint";
+  const binary = resolveBinary();
   const strict = vscode.workspace
     .getConfiguration("rustito.lint")
     .get<boolean>("strict", false);
@@ -130,7 +145,7 @@ function lint(document: vscode.TextDocument): void {
     collection.delete(document.uri);
     if (error && error.code === "ENOENT") {
       void vscode.window.showErrorMessage(
-        `No encuentro "${binary}". Instala ritolint, anade su carpeta a PATH o configura "rustito.lint.path".`,
+        `No encuentro "${binary}". Configura "rustito.lint.path" con la ruta al binario ritolint.`,
       );
     } else {
       void vscode.window.showWarningMessage(

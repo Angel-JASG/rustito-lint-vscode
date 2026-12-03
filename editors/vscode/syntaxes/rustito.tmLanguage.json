@@ -1,0 +1,115 @@
+{
+  "scopeName": "source.rustito",
+  "name": "rustito",
+  "fileTypes": [
+    "rito"
+  ],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#numbers" },
+    { "include": "#builtins" },
+    { "include": "#functions" },
+    { "include": "#errors" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.rustito",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.rustito",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.rustito",
+              "match": "\\\\[nt\"\\\\]"
+            }
+          ]
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.rustito",
+          "match": "\\b(if|else|match|return|throw)\\b"
+        },
+        {
+          "name": "keyword.other.rustito",
+          "match": "\\b(error|fn|pub|public|let|borrow|macro)\\b"
+        },
+        {
+          "name": "constant.language.boolean.rustito",
+          "match": "\\b(true|false)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.rustito",
+          "match": "\\b(Int|Text|Bool|Void|any)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.integer.rustito",
+          "match": "\\b[0-9][0-9_]*\\b"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "entity.name.function.rustito",
+          "match": "(?<=\\bfn\\s+)[A-Za-z_][A-Za-z0-9_]*"
+        }
+      ]
+    },
+    "errors": {
+      "patterns": [
+        {
+          "name": "entity.name.type.error.rustito",
+          "match": "(?<=\\berror\\s+)[A-Za-z_][A-Za-z0-9_]*"
+        },
+        {
+          "name": "support.class.error.rustito",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\.[A-Z][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.rustito",
+          "match": "(->|==|!=|<=|>=|&&|\\|\\||[+\\-*/%<>!?=:.,])"
+        }
+      ]
+    },
+    "builtins": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.rustito",
+          "match": "\\b(read_text|read_stdin|read_args|file_exists|exit|print|sleep)\\b"
+        },
+        {
+          "name": "support.function.method.rustito",
+          "match": "\\.(to_text|len|at|slice|index_of)\\b"
+        }
+      ]
+    }
+  }
+}

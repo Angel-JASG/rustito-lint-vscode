@@ -1,7 +1,7 @@
 {
   "name": "rustito-lint",
-  "displayName": "rustito lint",
-  "description": "Linter de rustito para VS Code, con diagnosticos de throw-text, naming y unreachable",
+  "displayName": "rustito-lint",
+  "description": "Linter de rustito para VS Code: diagnosticos de throw-text, naming y unreachable, con resaltado y icono del lenguaje",
   "version": "0.1.0",
   "publisher": "alpyr",
   "license": "MIT",
@@ -13,7 +13,8 @@
     "vscode": "^1.80.0"
   },
   "categories": [
-    "Linters"
+    "Linters",
+    "Programming Languages"
   ],
   "activationEvents": [
     "onLanguage:rustito"
@@ -30,7 +31,19 @@
         ],
         "extensions": [
           ".rito"
-        ]
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./media/icon.png",
+          "dark": "./media/icon.png"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "rustito",
+        "scopeName": "source.rustito",
+        "path": "./syntaxes/rustito.tmLanguage.json"
       }
     ],
     "commands": [
@@ -44,9 +57,9 @@
       "properties": {
         "rustito.lint.path": {
           "type": "string",
-          "default": "ritolint",
+          "default": "",
           "scope": "machine",
-          "description": "Ruta al binario ritolint. Por defecto se busca en PATH."
+          "description": "Ruta al binario ritolint. Vacio usa el binario incluido en la extension y, si no existe, el que este en PATH."
         },
         "rustito.lint.strict": {
           "type": "boolean",
