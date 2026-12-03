@@ -45,6 +45,7 @@
         "rustito.lint.path": {
           "type": "string",
           "default": "ritolint",
+          "scope": "machine",
           "description": "Ruta al binario ritolint. Por defecto se busca en PATH."
         },
         "rustito.lint.strict": {

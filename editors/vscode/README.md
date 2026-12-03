@@ -29,7 +29,10 @@ de desarrollo. Abre cualquier archivo `.rito`.
 
 ## Funciones
 
-- Diagnostico al abrir y al guardar.
+- Diagnostico al abrir y al guardar. Se lintea el contenido del buffer pasando el texto
+  por stdin, asi que los cambios sin guardar tambien cuentan.
+- En un workspace no confiable no se ejecuta el linter; `rustito.lint.path` tiene
+  `scope: machine` para que un workspace no pueda elegir el binario.
 - Comando `rustito: lint file`.
 - Mapea cada hallazgo a un `Diagnostic` con `source: "ritolint"` y `code: rule`.
 - Si el binario no existe, muestra un mensaje con la ruta configurada.

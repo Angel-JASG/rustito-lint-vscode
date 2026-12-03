@@ -77,9 +77,11 @@ export function deactivate(): void {
 }
 
 function lint(document: vscode.TextDocument): void {
-  if (document.isUntitled) {
+  if (!vscode.workspace.isTrusted) {
+    collection.delete(document.uri);
     return;
   }
+
   const configured = vscode.workspace
     .getConfiguration("rustito.lint")
     .get<string>("path", "ritolint");
@@ -88,7 +90,7 @@ function lint(document: vscode.TextDocument): void {
     .getConfiguration("rustito.lint")
     .get<boolean>("strict", false);
 
-  const args = [document.uri.fsPath, "--json"];
+  const args = ["-", "--json"];
   if (strict) {
     args.push("--strict");
   }
@@ -96,44 +98,109 @@ function lint(document: vscode.TextDocument): void {
   const folder = vscode.workspace.getWorkspaceFolder(document.uri);
   const cwd = folder ? folder.uri.fsPath : path.dirname(document.uri.fsPath);
 
-  cp.execFile(
-    binary,
-    args,
-    { cwd, maxBuffer: 8 * 1024 * 1024 },
-    (error: any, stdout: string, stderr: string) => {
-      if (error && error.code === "ENOENT") {
-        collection.clear();
-        void vscode.window.showErrorMessage(
-          `No encuentro "${binary}". Instala ritolint, anade su carpeta a PATH o configura "rustito.lint.path".`,
-        );
-        return;
-      }
+  let stdout = "";
+  let stderr = "";
+  let finished = false;
 
-      const text = stdout.trim();
-      if (text.length === 0) {
-        collection.clear();
-        if (stderr.trim().length > 0) {
-          void vscode.window.showWarningMessage(
-            `ritolint no devolvio JSON: ${stderr.trim()}`,
-          );
-        }
-        return;
-      }
+  const child = cp.spawn(binary, args, { cwd });
+  child.stdout.on("data", (chunk: any) => {
+    if (stdout.length < 8 * 1024 * 1024) {
+      stdout += chunk.toString();
+    }
+  });
+  child.stderr.on("data", (chunk: any) => {
+    if (stderr.length < 64 * 1024) {
+      stderr += chunk.toString();
+    }
+  });
+  child.on("error", (error: any) => {
+    if (finished) {
+      return;
+    }
+    finished = true;
+    collection.delete(document.uri);
+    if (error && error.code === "ENOENT") {
+      void vscode.window.showErrorMessage(
+        `No encuentro "${binary}". Instala ritolint, anade su carpeta a PATH o configura "rustito.lint.path".`,
+      );
+    } else {
+      void vscode.window.showWarningMessage(
+        `No se pudo ejecutar ritolint: ${String(error)}`,
+      );
+    }
+  });
+  child.on("close", (code: number | null) => {
+    if (finished) {
+      return;
+    }
+    finished = true;
+    handleOutput(document, stdout, stderr, code);
+  });
+  child.stdin.on("error", () => {
+    // El proceso puede cerrar stdin antes de que terminemos de escribir.
+  });
+  child.stdin.end(document.getText());
+}
 
-      let report: Report;
-      try {
-        report = JSON.parse(text) as Report;
-      } catch {
-        collection.clear();
-        void vscode.window.showWarningMessage(
-          "ritolint devolvio una salida que no es JSON.",
-        );
-        return;
-      }
+function handleOutput(
+  document: vscode.TextDocument,
+  stdout: string,
+  stderr: string,
+  code: number | null,
+): void {
+  const text = stdout.trim();
+  if (text.length === 0) {
+    collection.delete(document.uri);
+    if (stderr.trim().length > 0) {
+      void vscode.window.showWarningMessage(
+        `ritolint no devolvio JSON: ${stderr.trim()}`,
+      );
+    } else if (code !== null && code > 1) {
+      void vscode.window.showWarningMessage(
+        `ritolint termino con codigo ${code} sin salida.`,
+      );
+    }
+    return;
+  }
 
-      publish(document, report);
-    },
-  );
+  let report: Report;
+  try {
+    report = JSON.parse(text) as Report;
+  } catch {
+    collection.delete(document.uri);
+    void vscode.window.showWarningMessage(
+      "ritolint devolvio una salida que no es JSON.",
+    );
+    return;
+  }
+
+  if (report.contract_version !== 1 || !Array.isArray(report.findings)) {
+    collection.delete(document.uri);
+    void vscode.window.showWarningMessage(
+      "ritolint devolvio un contrato JSON que esta extension no entiende.",
+    );
+    return;
+  }
+
+  publish(document, report);
+}
+
+function positiveInt(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0
+    ? value
+    : fallback;
+}
+
+function clampPosition(
+  document: vscode.TextDocument,
+  line: unknown,
+  col: unknown,
+): { line: number; col: number; maxCol: number } {
+  const maxLine = Math.max(document.lineCount - 1, 0);
+  const safeLine = Math.min(positiveInt(line, 1) - 1, maxLine);
+  const maxCol = document.lineAt(safeLine).text.length;
+  const safeCol = Math.min(positiveInt(col, 1) - 1, maxCol);
+  return { line: safeLine, col: safeCol, maxCol };
 }
 
 function publish(document: vscode.TextDocument, report: Report): void {
@@ -141,32 +208,39 @@ function publish(document: vscode.TextDocument, report: Report): void {
 
   if (report.parse_error) {
     const error = report.parse_error;
-    const line = Math.max(error.line - 1, 0);
-    const col = Math.max(error.col - 1, 0);
-    const range = new vscode.Range(line, col, line, col + 1);
+    const { line, col, maxCol } = clampPosition(document, error.line, error.col);
+    const end = Math.min(col + 1, maxCol);
+    const range = new vscode.Range(line, col, line, end);
     const diagnostic = new vscode.Diagnostic(
       range,
-      error.message,
+      String(error.message ?? ""),
       vscode.DiagnosticSeverity.Error,
     );
     diagnostic.source = "ritolint";
     diagnostics.push(diagnostic);
   } else {
     for (const finding of report.findings) {
-      const line = Math.max(finding.line - 1, 0);
-      const col = Math.max(finding.col - 1, 0);
-      const length = Math.max(finding.length, 1);
+      if (!finding || typeof finding !== "object") {
+        continue;
+      }
+      const { line, col, maxCol } = clampPosition(
+        document,
+        finding.line,
+        finding.col,
+      );
+      const requested = positiveInt(finding.length, 1);
+      const length = Math.max(Math.min(requested, maxCol - col), 1);
       const range = new vscode.Range(line, col, line, col + length);
       const severity =
         finding.severity === "error"
           ? vscode.DiagnosticSeverity.Error
           : vscode.DiagnosticSeverity.Warning;
-      const message = finding.hint
-        ? `${finding.message} (${finding.hint})`
-        : finding.message;
+      const hint = typeof finding.hint === "string" ? finding.hint : "";
+      const text = String(finding.message ?? "");
+      const message = hint.length > 0 ? `${text} (${hint})` : text;
       const diagnostic = new vscode.Diagnostic(range, message, severity);
       diagnostic.source = "ritolint";
-      diagnostic.code = finding.rule;
+      diagnostic.code = String(finding.rule ?? "unknown");
       diagnostics.push(diagnostic);
     }
   }

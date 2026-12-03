@@ -20,6 +20,8 @@ let EXPECT = ""
 let PARSE_ERROR = ""
 let PERROR_LINE = 1
 let PERROR_COL = 1
+let STOP_FLAGS = false
+let ARGC = 0
 
 fn is_upper(ch: Text) -> Bool {
     return "ABCDEFGHIJKLMNOPQRSTUVWXYZ".index_of(ch) >= 0
@@ -159,6 +161,48 @@ fn is_pascal_rest(name: Text, i: Int) -> Bool {
     return false
 }
 
+fn is_statement_end(ch: Text) -> Bool {
+    if is_lower(ch) || is_upper(ch) || is_digit(ch) || ch == "_" {
+        return true
+    }
+    return ch == "}" || ch == ")" || ch == "\"" || ch == "?"
+}
+
+fn is_statement_start(ch: Text) -> Bool {
+    return is_ident_start(ch) || ch == "\""
+}
+
+fn is_path_char(ch: Text) -> Bool {
+    if ch == "" {
+        return false
+    }
+    if is_lower(ch) || is_upper(ch) || is_digit(ch) {
+        return true
+    }
+    return "/._-: \\+@,=~[]()".index_of(ch) >= 0
+}
+
+fn is_safe_rules(rules: Text, i: Int) -> Bool {
+    if i >= rules.len() {
+        return true
+    }
+    let ch = rules.at(i)
+    if is_lower(ch) || ch == "-" || ch == "," || ch == "_" {
+        return is_safe_rules(rules, i + 1)
+    }
+    return false
+}
+
+fn is_safe_path(path: Text, i: Int) -> Bool {
+    if i >= path.len() {
+        return true
+    }
+    if !is_path_char(path.at(i)) {
+        return false
+    }
+    return is_safe_path(path, i + 1)
+}
+
 fn escape(text: Text, i: Int, out: Text) -> Text {
     if i >= text.len() {
         return out
@@ -245,14 +289,17 @@ fn parse_error(message: Text, pos: Int) {
     PERROR_COL = pos - LINE_START + 1
 }
 
-fn find_newline(borrow source: Text, pos: Int) -> Int {
+fn find_newline(borrow source: Text, start: Int, pos: Int) -> Int {
     if pos >= source.len() {
         return source.len()
+    }
+    if pos - start > 2048 {
+        fail("line is too long")
     }
     if source.at(pos) == "\n" {
         return pos
     }
-    return find_newline(source, pos + 1)
+    return find_newline(source, start, pos + 1)
 }
 
 fn skip_inline_space(borrow source: Text, pos: Int, end: Int) -> Int {
@@ -271,7 +318,7 @@ fn trim_end(borrow source: Text, start: Int, end: Int) -> Int {
         return start
     }
     let ch = source.at(end - 1)
-    if ch == " " || ch == "\t" {
+    if ch == " " || ch == "\t" || !is_statement_end(ch) {
         return trim_end(source, start, end - 1)
     }
     return end
@@ -334,6 +381,9 @@ fn check_unreachable(borrow source: Text, start: Int, end: Int) {
         return
     }
     if ch == "/" && source.at(pos + 1) == "/" {
+        return
+    }
+    if !is_statement_start(ch) {
         return
     }
     let last = trim_end(source, pos, end)
@@ -472,10 +522,7 @@ fn scan_lines(borrow source: Text, start: Int) {
     if LINE > 10000 {
         fail("too many lines")
     }
-    let end = find_newline(source, start)
-    if end - start > 2048 {
-        fail("line is too long")
-    }
+    let end = find_newline(source, start, start)
     check_unreachable(source, start, end)
     scan_line(source, start, end)
     EXPECT = ""
@@ -510,38 +557,63 @@ fn parse_args(borrow input: Text, start: Int) {
     if start >= input.len() {
         return
     }
+    ARGC = ARGC + 1
+    if ARGC > 128 {
+        fail("too many arguments")
+    }
     let end = arg_end(input, start)
     let arg = input.slice(start, end)
+    if arg.len() > 1024 {
+        fail("argument is too long")
+    }
     let next = arg_next(input, start)
-    if arg == "--json" {
-        JSON = true
-        parse_args(input, next)
-        return
-    }
-    if arg == "--strict" {
-        STRICT = true
-        parse_args(input, next)
-        return
-    }
-    if arg == "--rules" {
-        if next >= input.len() {
-            fail("missing value for --rules")
+    if !STOP_FLAGS {
+        if arg == "--" {
+            STOP_FLAGS = true
+            parse_args(input, next)
+            return
         }
-        let value_end = arg_end(input, next)
-        let value = input.slice(next, value_end)
-        if value == "" {
-            RULES = "throw-text,naming,unreachable"
-        } else {
+        if arg == "--json" {
+            JSON = true
+            parse_args(input, next)
+            return
+        }
+        if arg == "--strict" {
+            STRICT = true
+            parse_args(input, next)
+            return
+        }
+        if arg == "--rules" {
+            if next >= input.len() {
+                RULES = "throw-text,naming,unreachable"
+                return
+            }
+            let value_end = arg_end(input, next)
+            let value = input.slice(next, value_end)
+            if value.len() > 1024 {
+                fail("rules are too long")
+            }
+            if value == "" || value == "--json" || value == "--strict" || value == "--" {
+                RULES = "throw-text,naming,unreachable"
+                parse_args(input, next)
+                return
+            }
+            if !is_safe_rules(value, 0) {
+                fail("invalid rules")
+            }
             RULES = value
+            parse_args(input, arg_next(input, next))
+            return
         }
-        parse_args(input, arg_next(input, next))
-        return
     }
     if arg == "" {
         parse_args(input, next)
         return
     }
     if PATH == "" {
+        if !is_safe_path(arg, 0) {
+            fail("invalid path")
+        }
         PATH = arg
         parse_args(input, next)
         return
@@ -595,6 +667,9 @@ fn report() {
 
 fn main() {
     let args = read_args()
+    if args.len() > 65536 {
+        fail("arguments are too large")
+    }
     parse_args(args, 0)
     if !JSON {
         fail("missing --json")

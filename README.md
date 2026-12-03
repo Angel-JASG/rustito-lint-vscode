@@ -32,7 +32,8 @@ rustito build rito/ritolint.rito --out-dir build/ritolint
 ```
 
 `rustito run` no pasa argumentos al programa: compila con `rustito build` y ejecuta el
-binario. `-` lee de stdin. `--strict` convierte los hallazgos en errores. `--rules
+binario. La ruta del CLI debe ser ASCII imprimible; la extension lintea por stdin. `-`
+lee de stdin. `--strict` convierte los hallazgos en errores. `--rules
 throw-text,naming,unreachable` filtra las reglas.
 
 ## Verificacion
