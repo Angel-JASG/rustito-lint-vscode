@@ -1,0 +1,203 @@
+# Plan de ritolint en rustito
+
+Estado del repo: `main` solo contiene `README.md` y `LICENSE` (`77d01ad`). No existe
+`crates/ritolint`, ni fixtures, ni el oraculo Rust que describia el plan original. Este
+documento sustituye ese plan y es autocontenido.
+
+## Objetivo
+
+Escribir el linter en `rito/ritolint.rito`, compilarlo con rustito y exponerlo como un
+binario CLI con salida JSON. La extension de VS Code solo lanza ese binario y pinta los
+diagnosticos. No se recrea el oraculo Rust: los fixtures y su JSON esperado son el
+contrato.
+
+## Base disponible
+
+rustito `98c08f5` anade nueve primitivas totales. No hay listas, structs, bucles ni E/S
+generica. Si el linter necesita algo que no este aqui, para y revisa el alcance.
+
+| Primitiva | Firma | Semantica |
+| --- | --- | --- |
+| `read_text` | `read_text(ruta: Text) -> Text` | UTF-8 o `""` si falla |
+| `read_stdin` | `read_stdin() -> Text` | todo stdin o `""` |
+| `read_args` | `read_args() -> Text` | argumentos desde el 1 unidos por `"\n"` |
+| `file_exists` | `file_exists(ruta: Text) -> Bool` | `true` si es un archivo legible |
+| `exit` | `exit(codigo: Int)` | termina el proceso, solo como sentencia |
+| `texto.len()` | `Int` | caracteres Unicode |
+| `texto.at(i)` | `Text` | un caracter; `""` fuera de rango |
+| `texto.slice(a, b)` | `Text` | `[a, b)` recortado; vacio si `a >= b` |
+| `texto.index_of(aguja)` | `Int` | primera aparicion o `-1`; `-1` si la aguja es vacia |
+
+Los nueve nombres estan reservados en rustito. `rustito run` no pasa argumentos al
+programa; hay que compilar con:
+
+```
+rustito build rito/ritolint.rito --out-dir build/ritolint
+./build/ritolint/program <ruta> --json [--rules ...] [--strict]
+```
+
+`read_args()` entrega `ruta\n--json\n...`; los argumentos no pueden contener saltos de
+linea. Basta para el CLI acordado.
+
+## CLI
+
+```
+ritolint <ruta|-> --json [--rules id,id,...] [--strict]
+```
+
+- `-` lee de `read_stdin()`; cualquier otra ruta usa `read_text`.
+- Sin `--json`: `exit(2)`. No hay modo humano.
+- `--rules` vacio o ausente: las tres reglas. Si aparece un id desconocido o no
+  implementado: `exit(2)`.
+- `--strict`: convierte todos los hallazgos a `severity: "error"`.
+- Si `!file_exists(ruta)` o la lectura falla: `exit(2)`.
+- Limite de entrada: 65536 caracteres y 10000 lineas. Si se supera, `exit(2)` con un
+  mensaje en stderr. Es necesario porque el scanner usa recursion y rustito compila en
+  debug.
+
+## Contrato JSON
+
+```json
+{"contract_version":1,"ok":true,"file":"a.rito","parse_error":null,
+ "findings":[{"rule":"throw-text","severity":"warning","message":"...",
+              "line":2,"col":11,"length":12,"hint":"..."}]}
+```
+
+- `ok` es `false` si hay `parse_error` o algun hallazgo `error`.
+- `parse_error` y `findings` son excluyentes.
+- `length` en caracteres. El editor usa `col - 1` y `col - 1 + length`.
+- Orden estable: `line`, `col`, `rule`.
+- `parse_error` es `null` o `{"line":1,"col":1,"message":"..."}`.
+- `hint` puede faltar si la regla no lo define; el resto de campos es obligatorio.
+- Codigos de salida: 0 limpio, 1 hallazgos o error de sintaxis, 2 uso o E/S.
+- Solo JSON en stdout. Los errores de uso van a stderr.
+
+## Reglas v0.2
+
+Solo se implementan estas tres. Las demas del linter anterior no existen aqui.
+
+### throw-text
+
+- Dispara tras el token `throw`, saltando espacios, si el siguiente caracter es `"`.
+- `line`: linea del `throw`.
+- `col`: columna de la comilla de apertura, 1-based.
+- `length`: caracteres del literal fuente, incluidas las dos comillas.
+- `severity`: `warning`.
+- `message`: `throw with a text literal`.
+- `hint`: `declare an error and throw its variant`.
+
+### naming
+
+- Dispara con el identificador que sigue a `fn`, `let`, `macro` o `error`.
+- `fn`, `let`, `macro`: snake_case (minusculas, digitos y `_`, sin guion bajo inicial ni
+  final).
+- `error`: PascalCase (empieza por mayuscula, sin `_`).
+- `line`/`col`/`length`: del identificador.
+- `severity`: `warning`.
+- Mensajes:
+  - `function name 'X' is not snake_case`
+  - `variable name 'X' is not snake_case`
+  - `macro name 'X' is not snake_case`
+  - `error name 'X' is not PascalCase`
+- `hint`: `rename to 'sugerencia'`. La conversion es determinista:
+  - snake: separar mayusculas con `_`, minusculas, colapsar `_` repetidos y quitar los de
+    los extremos.
+  - Pascal: separar por `_`, capitalizar cada palabra y unir.
+
+### unreachable
+
+- Estado por nivel de llaves: la sentencia anterior en ese nivel fue `return` o `throw`.
+- Cualquier sentencia nueva que empiece en ese nivel despues de una de esas es un
+  hallazgo.
+- `line`/`col`: primer caracter no blanco de la sentencia.
+- `length`: hasta el ultimo caracter no blanco de la linea, sin el salto.
+- `severity`: `warning`.
+- Mensajes: `unreachable statement after return` o `unreachable statement after throw`.
+- `hint`: `remove the statement or move it before the return`.
+
+## Scanner
+
+Sin listas ni bucles, el diseno es recursion con estado en parametros y globales:
+
+- Globales `FINDINGS` (Text) y `FINDING_COUNT` (Int) para construir el JSON sin listas.
+- Recorrer por lineas con `index_of("\n")` y `slice`; dentro de cada linea, avanzar token
+  a token con recursion. Profundidad acotada por lineas mas tokens de la linea actual; por
+  eso el limite de entrada.
+- Estado por llamada: indice, linea, columna, profundidad de llaves, ultima palabra clave,
+  y si la sentencia anterior del nivel fue `return`/`throw`.
+- Tokens: `//` hasta fin de linea, `"..."` con escapes, identificadores, numeros, `{ } ( )`
+  y operadores. Ignorar espacios y tabs.
+- Errores de sintaxis del scanner: cadena sin cerrar, comentario sin cerrar, llaves o
+  parentesis desbalanceados. Producir `parse_error` y salir 1.
+- `json_escape` recursivo para `"`, `\`, saltos y controles; los mensajes son cortos.
+- Orden: emitir en orden de fuente. Si dos reglas caen en la misma posicion, el orden fijo
+  es `throw-text`, `naming`, `unreachable`.
+
+## Fixtures
+
+Crear `tests/fixtures/` con estos ocho casos y su `.json` esperado:
+
+| Archivo | Cubre |
+| --- | --- |
+| `01_clean.rito` | Sin hallazgos, `ok: true`, salida 0 |
+| `02_naming_fn.rito` | `fn GetUser` -> snake_case |
+| `03_naming_let.rito` | `let UserName` -> snake_case |
+| `04_naming_error.rito` | `error bad_name` -> PascalCase |
+| `05_throw_text.rito` | `throw "boom"` -> throw-text |
+| `06_unreachable_return.rito` | Sentencia tras `return` |
+| `07_unreachable_throw.rito` | throw-text y sentencia tras `throw` |
+| `08_combined.rito` | Las tres reglas y orden estable |
+
+Cada `.json` se escribe a mano revisando el fuente; no se genera con el propio linter.
+`scripts/check.sh` debe:
+
+1. `rustito check rito/ritolint.rito`
+2. `rustito build rito/ritolint.rito --out-dir build/ritolint`
+3. Recorrer los fixtures, ejecutar el binario con `--json --rules
+   throw-text,naming,unreachable`, comparar con el `.json` ignorando `file` si la ruta
+   difiere, y fallar si no coincide.
+4. `npm ci && npm run compile` en `editors/vscode` si existe `package.json`.
+
+Si algun dia aparece el oraculo Rust, anadir `scripts/diff-vs-ref.sh` y comparar ambos. No
+se inventa ahora.
+
+## Extension de VS Code
+
+Crear `editors/vscode/`:
+
+- `package.json`: `name: "rustito-lint"`, `displayName: "rustito lint"`,
+  `publisher: "alpyr"`, `engines.vscode: ^1.80.0`, `main: ./out/extension.js`,
+  `activationEvents: ["onLanguage:rustito"]`.
+- Contribuir el lenguaje `rustito` para `.rito`, sin gramatica (la del repo rustito).
+- Ajustes `rustito.lint.path` (default `"ritolint"`) y `rustito.lint.strict` (Bool).
+- Al abrir y guardar: lanzar el binario con `--json` y `--strict` si el ajuste esta activo.
+- Comando `rustito: lint file`.
+- Mapear `finding` a `Diagnostic`:
+  `Range(line-1, col-1, line-1, col-1+length)`, `source: "ritolint"`, `code: rule`,
+  `message: message` mas `hint` si existe.
+- Si el binario no existe (`ENOENT`), mostrar un mensaje con la ruta configurada y como
+  instalarlo. No fallar en silencio.
+- `scripts`: `compile` (`tsc -p ./`), `watch`, `vscode:prepublish`.
+- `.vscodeignore`: excluir `node_modules/**` y `client.ts`; nunca `out/**`.
+- Icono: copiar `rustito.png` a `media/icon.png` y declarar `"icon": "./media/icon.png"`.
+- Dependencias: solo `@types/vscode` y `typescript`. Commitear `package-lock.json`.
+
+## Aceptacion
+
+```
+cd ~/Documents/GIT/rustito && ./scripts/check.sh
+cd ~/Documents/GIT/rustito-lint-vscode && ./scripts/check.sh
+cd editors/vscode && npm ci && npm run compile
+```
+
+Ademas, F5 sobre `editors/vscode`, abrir un `.rito` con un `let` mal nombrado y comprobar
+el subrayado y la entrada en Problems. La captura se documenta cuando exista; no se
+publican maquetas.
+
+## Lo que no se hace
+
+- No recrear el oraculo Rust ni `crates/ritolint`.
+- No anadir listas, structs ni bucles a rustito.
+- No duplicar la gramatica TextMate.
+- No crear un LSP nuevo.
+- No hacer `git push`.
