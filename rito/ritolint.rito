@@ -1,27 +1,48 @@
-// ritolint: linter de rustito escrito en rustito.
+// ritolint: linter de rustito, escrito en rustito y compilado con rustito.
 //
-// Uso: ritolint <ruta|-> --json [--rules id,id,...] [--strict]
+// Uso:
+//     ritolint <ruta|-> --json [--rules id,id,...] [--strict]
 //
-// Solo implementa throw-text, naming y unreachable. La salida es el contrato
-// JSON version 1. Sin listas ni bucles: recursion y estado en globales.
+// Reglas: throw-text, naming y unreachable.
+// Salida: contrato JSON version 1. Ver docs/design.md.
+//
+// Como esta escrito:
+//   - Una sola pasada. scan_lines recorre linea por linea y scan_line recorre
+//     los caracteres de cada linea.
+//   - Sin listas ni structs: el estado vive en globales y viaja por parametros.
+//   - FINDINGS acumula los hallazgos ya serializados; COUNT solo decide las comas.
+//   - DEPTH_STATE guarda un caracter por nivel de llaves: "0" normal, "r" ya se
+//     hizo return, "t" ya se hizo throw. Asi se detecta el codigo inalcanzable.
+//   - read_args() entrega los argumentos unidos por "\n"; parse_args los separa.
+//
+// Limites: 2000 lineas, 65536 caracteres, 128 argumentos y 2048 por linea.
 
+// Salida: hallazgos ya serializados y cuantos van.
 let FINDINGS = ""
 let COUNT = 0
+
+// Argumentos: ruta, reglas activas y banderas.
 let PATH = ""
 let RULES = "throw-text,naming,unreachable"
 let JSON = false
 let STRICT = false
+let STOP_FLAGS = false
+let ARGC = 0
+
+// Posicion del scan.
 let LINE = 1
 let LINE_START = 0
 let DEPTH = 0
 let PARENS = 0
 let DEPTH_STATE = ""
+
+// Que espera el scanner a continuacion: "fn", "let", "macro", "error" o "throw".
 let EXPECT = ""
+
+// Primer error de sintaxis. Si existe, el scan se corta y se informa en el JSON.
 let PARSE_ERROR = ""
 let PERROR_LINE = 1
 let PERROR_COL = 1
-let STOP_FLAGS = false
-let ARGC = 0
 
 fn is_upper(ch: Text) -> Bool {
     return "ABCDEFGHIJKLMNOPQRSTUVWXYZ".index_of(ch) >= 0
@@ -249,12 +270,15 @@ fn escape(text: Text, i: Int, out: Text) -> Text {
     return escape(text, i + 1, out + ch)
 }
 
+/// Error de uso o de E/S: sale con 2 y un JSON minimo, siempre valido.
 fn fail(message: Text) {
     let file = PATH
     if PATH == "-" {
         file = "<stdin>"
     }
-    print("{\"contract_version\":1,\"ok\":false,\"file\":\"" + escape(file, 0, "") + "\",\"parse_error\":{\"line\":1,\"col\":1,\"message\":\"" + escape(message, 0, "") + "\"},\"findings\":[]}")
+    let head = "{\"contract_version\":1,\"ok\":false,\"file\":\"" + escape(file, 0, "") + "\","
+    let body = "\"parse_error\":{\"line\":1,\"col\":1,\"message\":\"" + escape(message, 0, "") + "\"},\"findings\":[]}"
+    print(head + body)
     exit(2)
 }
 
@@ -273,7 +297,11 @@ fn add_finding(rule: Text, message: Text, line: Int, col: Int, length: Int, hint
     if STRICT {
         severity = "error"
     }
-    FINDINGS = FINDINGS + "{\"rule\":\"" + rule + "\",\"severity\":\"" + severity + "\",\"message\":\"" + message + "\",\"line\":" + line.to_text() + ",\"col\":" + col.to_text() + ",\"length\":" + length.to_text() + ",\"hint\":\"" + hint + "\"}"
+    // El mensaje y la pista se arman con identificadores y texto fijo; un
+    // identificador no puede llevar comillas ni barras, asi que aqui no se escapa.
+    let position = "\"line\":" + line.to_text() + ",\"col\":" + col.to_text() + ",\"length\":" + length.to_text()
+    let entry = "{\"rule\":\"" + rule + "\",\"severity\":\"" + severity + "\",\"message\":\"" + message + "\"," + position + ",\"hint\":\"" + hint + "\"}"
+    FINDINGS = FINDINGS + entry
     COUNT = COUNT + 1
 }
 
@@ -284,7 +312,8 @@ fn check_name(kind: Text, name: Text, pos: Int) {
     let col = pos - LINE_START + 1
     if kind == "error" {
         if !is_pascal(name, 1) {
-            add_finding("naming", "error name '" + name + "' is not PascalCase", LINE, col, name.len(), "rename to '" + to_pascal(name, 0, "", true) + "'")
+            let hint = "rename to '" + to_pascal(name, 0, "", true) + "'"
+            add_finding("naming", "error name '" + name + "' is not PascalCase", LINE, col, name.len(), hint)
         }
         return
     }
@@ -292,7 +321,8 @@ fn check_name(kind: Text, name: Text, pos: Int) {
         if is_snake(name, 0, false) || is_upper_snake(name, 0, false) {
             return
         }
-        add_finding("naming", "global name '" + name + "' is not snake_case or UPPER_SNAKE_CASE", LINE, col, name.len(), "rename to '" + to_snake(name, 0, "") + "'")
+        let hint = "rename to '" + to_snake(name, 0, "") + "'"
+        add_finding("naming", "global name '" + name + "' is not snake_case or UPPER_SNAKE_CASE", LINE, col, name.len(), hint)
         return
     }
     if !is_snake(name, 0, false) {
@@ -302,9 +332,11 @@ fn check_name(kind: Text, name: Text, pos: Int) {
         } else if kind == "macro" {
             label = "macro"
         }
-        add_finding("naming", label + " name '" + name + "' is not snake_case", LINE, col, name.len(), "rename to '" + to_snake(name, 0, "") + "'")
+        let hint = "rename to '" + to_snake(name, 0, "") + "'"
+        add_finding("naming", label + " name '" + name + "' is not snake_case", LINE, col, name.len(), hint)
     }
 }
+/// Marca el nivel actual como terminado por un return ("r") o un throw ("t").
 fn mark_terminated(kind: Text) {
     if DEPTH == 0 {
         return
@@ -396,6 +428,8 @@ fn string_end(borrow source: Text, pos: Int, end: Int) -> Int {
     return string_scan(source, pos + 1, end)
 }
 
+/// Decide si el nivel actual ya termino con return o throw, y si la linea que
+/// empieza aqui es una sentencia que nunca corre.
 fn check_unreachable(borrow source: Text, start: Int, end: Int) {
     if DEPTH == 0 {
         return
@@ -426,7 +460,9 @@ fn check_unreachable(borrow source: Text, start: Int, end: Int) {
     if state == "r" {
         message = "unreachable statement after return"
     }
-    add_finding("unreachable", message, LINE, pos - LINE_START + 1, last - pos, "remove the statement or move it before the return")
+    let col = pos - LINE_START + 1
+    let hint = "remove the statement or move it before the return"
+    add_finding("unreachable", message, LINE, col, last - pos, hint)
 }
 
 fn handle_word(word: Text, pos: Int) {
@@ -461,17 +497,21 @@ fn handle_string(borrow source: Text, pos: Int, end: Int) {
         return
     }
     if EXPECT == "throw" {
-        add_finding("throw-text", "throw with a text literal", LINE, pos - LINE_START + 1, after - pos, "declare an error and throw its variant")
+        let col = pos - LINE_START + 1
+        let hint = "declare an error and throw its variant"
+        add_finding("throw-text", "throw with a text literal", LINE, col, after - pos, hint)
     }
     EXPECT = ""
     scan_line(source, after, end)
 }
 
+/// Un nivel nuevo empieza sin nada terminado.
 fn open_block() {
     DEPTH = DEPTH + 1
     DEPTH_STATE = DEPTH_STATE + "0"
 }
 
+/// Al cerrar la llave se descarta el estado de ese nivel.
 fn close_block(pos: Int) {
     if DEPTH == 0 {
         parse_error("unexpected '}'", pos)
@@ -481,6 +521,8 @@ fn close_block(pos: Int) {
     DEPTH_STATE = DEPTH_STATE.slice(0, DEPTH)
 }
 
+/// Recorre una linea caracter a caracter. El orden de los casos importa: el
+/// comentario y la cadena se comen el resto de la linea antes que nada.
 fn scan_line(borrow source: Text, pos: Int, end: Int) {
     if PARSE_ERROR != "" {
         return
@@ -544,6 +586,7 @@ fn scan_line(borrow source: Text, pos: Int, end: Int) {
     scan_line(source, pos + 1, end)
 }
 
+/// Avanza linea por linea. LINE y LINE_START se actualizan aqui.
 fn scan_lines(borrow source: Text, start: Int) {
     if PARSE_ERROR != "" {
         return
@@ -568,6 +611,7 @@ fn scan_lines(borrow source: Text, start: Int) {
     }
 }
 
+/// Fin del argumento que empieza en `start`: el siguiente "\n" o el final.
 fn arg_end(borrow input: Text, start: Int) -> Int {
     let rest = input.slice(start, input.len())
     let offset = rest.index_of("\n")
@@ -577,6 +621,7 @@ fn arg_end(borrow input: Text, start: Int) -> Int {
     return start + offset
 }
 
+/// Inicio del argumento siguiente.
 fn arg_next(borrow input: Text, start: Int) -> Int {
     let end = arg_end(input, start)
     if end >= input.len() {
@@ -625,6 +670,8 @@ fn parse_args(borrow input: Text, start: Int) {
             if value.len() > 1024 {
                 fail("rules are too long")
             }
+            // Un "--rules" vacio o seguido de otra bandera no trae filtro: se deja
+            // la lista completa y se sigue con la bandera.
             if value == "" || value == "--json" || value == "--strict" || value == "--" {
                 RULES = "throw-text,naming,unreachable"
                 parse_args(input, next)
@@ -673,24 +720,28 @@ fn validate_rules(rules: Text, start: Int) {
     validate_rules(rules, end + 1)
 }
 
+/// Imprime el JSON final y decide el codigo de salida.
 fn report() {
     let file = PATH
     if PATH == "-" {
         file = "<stdin>"
     }
+    let escaped_file = escape(file, 0, "")
+
     if PARSE_ERROR != "" {
-        print("{\"contract_version\":1,\"ok\":false,\"file\":\"" + escape(file, 0, "") + "\",\"parse_error\":{\"line\":" + PERROR_LINE.to_text() + ",\"col\":" + PERROR_COL.to_text() + ",\"message\":\"" + escape(PARSE_ERROR, 0, "") + "\"},\"findings\":[]}")
+        let position = "\"line\":" + PERROR_LINE.to_text() + ",\"col\":" + PERROR_COL.to_text()
+        let parse_part = "\"parse_error\":{" + position + ",\"message\":\"" + escape(PARSE_ERROR, 0, "") + "\"},"
+        print("{\"contract_version\":1,\"ok\":false,\"file\":\"" + escaped_file + "\"," + parse_part + "\"findings\":[]}")
         exit(1)
     }
-    let ok = true
-    if STRICT && COUNT > 0 {
-        ok = false
-    }
+
+    // ok es false solo con --strict y hallazgos; un warning suelto no rompe.
+    let ok = !(STRICT && COUNT > 0)
     let ok_text = "false"
     if ok {
         ok_text = "true"
     }
-    print("{\"contract_version\":1,\"ok\":" + ok_text + ",\"file\":\"" + escape(file, 0, "") + "\",\"parse_error\":null,\"findings\":[" + FINDINGS + "]}")
+    print("{\"contract_version\":1,\"ok\":" + ok_text + ",\"file\":\"" + escaped_file + "\",\"parse_error\":null,\"findings\":[" + FINDINGS + "]}")
     if COUNT > 0 {
         exit(1)
     }
