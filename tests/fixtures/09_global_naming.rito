@@ -1,0 +1,7 @@
+let MAX_SIZE = 10
+let counter = 0
+
+fn main() {
+    let BadLocal = 1
+    print(MAX_SIZE + counter + BadLocal)
+}

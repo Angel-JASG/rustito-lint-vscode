@@ -31,14 +31,14 @@ find_rustito() {
 
 RUSTITO="$(find_rustito)"
 
-step "1/4 rustito check de ritolint.rito"
+step "1/5 rustito check de ritolint.rito"
 "$RUSTITO" check rito/ritolint.rito
 
-step "2/4 compilar ritolint.rito"
+step "2/5 compilar ritolint.rito"
 "$RUSTITO" build rito/ritolint.rito --out-dir build/ritolint
 BIN=build/ritolint/program
 
-step "3/4 fixtures contra el JSON esperado"
+step "3/5 fixtures contra el JSON esperado"
 for fixture in tests/fixtures/*.rito; do
     expected="${fixture%.rito}.json"
     actual="$(mktemp)"
@@ -66,7 +66,7 @@ for fixture in tests/fixtures/*.rito; do
     rm -f "$actual"
 done
 
-step "3b/4 --strict y errores de uso"
+step "3b/5 --strict y errores de uso"
 set +e
 strict_output="$("$BIN" tests/fixtures/08_combined.rito --json --strict)"
 strict_code=$?
@@ -218,7 +218,17 @@ case "$crlf_output" in
     *) fail "CRLF no produce el hallazgo esperado" ;;
 esac
 
-step "4/4 extension de VS Code"
+step "4/5 el linter no se queja de si mismo"
+self_output="$("$BIN" rito/ritolint.rito --json --rules throw-text,naming,unreachable || true)"
+case "$self_output" in
+    *'"findings":[]'*) ;;
+    *)
+        printf '%s\n' "$self_output" >&2
+        fail "rito/ritolint.rito no pasa su propio linter"
+        ;;
+esac
+
+step "5/5 extension de VS Code"
 if [ -f editors/vscode/package.json ]; then
     (
         cd editors/vscode

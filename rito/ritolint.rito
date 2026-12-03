@@ -140,6 +140,29 @@ fn is_snake(name: Text, i: Int, previous_underscore: Bool) -> Bool {
     return is_snake(name, i + 1, false)
 }
 
+fn is_upper_snake(name: Text, i: Int, previous_underscore: Bool) -> Bool {
+    if name.len() == 0 {
+        return false
+    }
+    if i >= name.len() {
+        return true
+    }
+    let ch = name.at(i)
+    if is_lower(ch) {
+        return false
+    }
+    if ch == "_" {
+        if i == 0 || i == name.len() - 1 || previous_underscore {
+            return false
+        }
+        return is_upper_snake(name, i + 1, true)
+    }
+    if !is_upper(ch) && !is_digit(ch) {
+        return false
+    }
+    return is_upper_snake(name, i + 1, false)
+}
+
 fn is_pascal(name: Text, i: Int) -> Bool {
     if name.len() == 0 {
         return false
@@ -265,6 +288,13 @@ fn check_name(kind: Text, name: Text, pos: Int) {
         }
         return
     }
+    if kind == "let" && DEPTH == 0 {
+        if is_snake(name, 0, false) || is_upper_snake(name, 0, false) {
+            return
+        }
+        add_finding("naming", "global name '" + name + "' is not snake_case or UPPER_SNAKE_CASE", LINE, col, name.len(), "rename to '" + to_snake(name, 0, "") + "'")
+        return
+    }
     if !is_snake(name, 0, false) {
         let label = "function"
         if kind == "let" {
@@ -275,7 +305,6 @@ fn check_name(kind: Text, name: Text, pos: Int) {
         add_finding("naming", label + " name '" + name + "' is not snake_case", LINE, col, name.len(), "rename to '" + to_snake(name, 0, "") + "'")
     }
 }
-
 fn mark_terminated(kind: Text) {
     if DEPTH == 0 {
         return

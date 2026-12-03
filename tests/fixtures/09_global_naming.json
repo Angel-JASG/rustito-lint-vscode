@@ -1,0 +1,1 @@
+{"contract_version":1,"ok":true,"file":"tests/fixtures/09_global_naming.rito","parse_error":null,"findings":[{"rule":"naming","severity":"warning","message":"variable name 'BadLocal' is not snake_case","line":5,"col":9,"length":8,"hint":"rename to 'bad_local'"}]}

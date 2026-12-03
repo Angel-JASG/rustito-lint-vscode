@@ -105,12 +105,15 @@ Solo se implementan estas tres. Las demas del linter anterior no existen aqui.
 - Dispara con el identificador que sigue a `fn`, `let`, `macro` o `error`.
 - `fn`, `let`, `macro`: snake_case (minusculas, digitos y `_`, sin guion bajo inicial ni
   final).
+- Un `let` global (nivel 0 de llaves) admite snake_case o UPPER_SNAKE_CASE, porque los
+  globales se escriben como constantes. Un `let` dentro de una funcion exige snake_case.
 - `error`: PascalCase (empieza por mayuscula, sin `_`).
 - `line`/`col`/`length`: del identificador.
 - `severity`: `warning`.
 - Mensajes:
   - `function name 'X' is not snake_case`
   - `variable name 'X' is not snake_case`
+  - `global name 'X' is not snake_case or UPPER_SNAKE_CASE`
   - `macro name 'X' is not snake_case`
   - `error name 'X' is not PascalCase`
 - `hint`: `rename to 'sugerencia'`. La conversion es determinista:
@@ -150,7 +153,7 @@ Sin listas ni bucles, el diseno es recursion con estado en parametros y globales
 
 ## Fixtures
 
-`tests/fixtures/` contiene estos ocho casos y su `.json` esperado:
+`tests/fixtures/` contiene estos nueve casos y su `.json` esperado:
 
 | Archivo | Cubre |
 | --- | --- |
@@ -162,6 +165,7 @@ Sin listas ni bucles, el diseno es recursion con estado en parametros y globales
 | `06_unreachable_return.rito` | Sentencia tras `return` |
 | `07_unreachable_throw.rito` | throw-text y sentencia tras `throw` |
 | `08_combined.rito` | Las tres reglas y orden estable |
+| `09_global_naming.rito` | Global en UPPER_SNAKE_CASE aceptado, local en mayusculas rechazado |
 
 Cada `.json` se reviso a mano contra el fuente. `scripts/check.sh` hace:
 
