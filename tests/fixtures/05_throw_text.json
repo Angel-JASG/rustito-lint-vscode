@@ -1,0 +1,1 @@
+{"contract_version":1,"ok":true,"file":"tests/fixtures/05_throw_text.rito","parse_error":null,"findings":[{"rule":"throw-text","severity":"warning","message":"throw with a text literal","line":2,"col":11,"length":6,"hint":"declare an error and throw its variant"}]}

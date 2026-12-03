@@ -1,0 +1,627 @@
+// ritolint: linter de rustito escrito en rustito.
+//
+// Uso: ritolint <ruta|-> --json [--rules id,id,...] [--strict]
+//
+// Solo implementa throw-text, naming y unreachable. La salida es el contrato
+// JSON version 1. Sin listas ni bucles: recursion y estado en globales.
+
+let FINDINGS = ""
+let COUNT = 0
+let PATH = ""
+let RULES = "throw-text,naming,unreachable"
+let JSON = false
+let STRICT = false
+let LINE = 1
+let LINE_START = 0
+let DEPTH = 0
+let PARENS = 0
+let DEPTH_STATE = ""
+let EXPECT = ""
+let PARSE_ERROR = ""
+let PERROR_LINE = 1
+let PERROR_COL = 1
+
+fn is_upper(ch: Text) -> Bool {
+    return "ABCDEFGHIJKLMNOPQRSTUVWXYZ".index_of(ch) >= 0
+}
+
+fn is_lower(ch: Text) -> Bool {
+    return "abcdefghijklmnopqrstuvwxyz".index_of(ch) >= 0
+}
+
+fn is_digit(ch: Text) -> Bool {
+    return "0123456789".index_of(ch) >= 0
+}
+
+fn is_ident_start(ch: Text) -> Bool {
+    return is_lower(ch) || is_upper(ch) || ch == "_"
+}
+
+fn is_ident_char(ch: Text) -> Bool {
+    return is_ident_start(ch) || is_digit(ch)
+}
+
+fn lower_char(ch: Text) -> Text {
+    let index = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".index_of(ch)
+    if index < 0 {
+        return ch
+    }
+    return "abcdefghijklmnopqrstuvwxyz".at(index)
+}
+
+fn upper_char(ch: Text) -> Text {
+    let index = "abcdefghijklmnopqrstuvwxyz".index_of(ch)
+    if index < 0 {
+        return ch
+    }
+    return "ABCDEFGHIJKLMNOPQRSTUVWXYZ".at(index)
+}
+
+fn trim_left(text: Text) -> Text {
+    if text.len() > 0 && text.at(0) == "_" {
+        return trim_left(text.slice(1, text.len()))
+    }
+    return text
+}
+
+fn trim_right(text: Text) -> Text {
+    if text.len() > 0 && text.at(text.len() - 1) == "_" {
+        return trim_right(text.slice(0, text.len() - 1))
+    }
+    return text
+}
+
+fn trim_underscores(text: Text) -> Text {
+    return trim_left(trim_right(text))
+}
+
+fn to_snake(name: Text, i: Int, out: Text) -> Text {
+    if i >= name.len() {
+        return trim_underscores(out)
+    }
+    let ch = name.at(i)
+    if is_upper(ch) {
+        if out.len() > 0 && out.at(out.len() - 1) != "_" {
+            let previous = name.at(i - 1)
+            let next_is_lower = i + 1 < name.len() && is_lower(name.at(i + 1))
+            if is_lower(previous) || is_digit(previous) {
+                out = out + "_"
+            } else if is_upper(previous) && next_is_lower {
+                out = out + "_"
+            }
+        }
+        out = out + lower_char(ch)
+    } else if ch == "_" {
+        if out.len() > 0 && out.at(out.len() - 1) != "_" {
+            out = out + "_"
+        }
+    } else {
+        out = out + lower_char(ch)
+    }
+    return to_snake(name, i + 1, out)
+}
+
+fn to_pascal(name: Text, i: Int, out: Text, start_word: Bool) -> Text {
+    if i >= name.len() {
+        return out
+    }
+    let ch = name.at(i)
+    if ch == "_" {
+        return to_pascal(name, i + 1, out, true)
+    }
+    if start_word {
+        return to_pascal(name, i + 1, out + upper_char(ch), false)
+    }
+    return to_pascal(name, i + 1, out + lower_char(ch), false)
+}
+
+fn is_snake(name: Text, i: Int, previous_underscore: Bool) -> Bool {
+    if name.len() == 0 {
+        return false
+    }
+    if i >= name.len() {
+        return true
+    }
+    let ch = name.at(i)
+    if is_upper(ch) {
+        return false
+    }
+    if ch == "_" {
+        if i == 0 || i == name.len() - 1 || previous_underscore {
+            return false
+        }
+        return is_snake(name, i + 1, true)
+    }
+    if !is_lower(ch) && !is_digit(ch) {
+        return false
+    }
+    return is_snake(name, i + 1, false)
+}
+
+fn is_pascal(name: Text, i: Int) -> Bool {
+    if name.len() == 0 {
+        return false
+    }
+    if !is_upper(name.at(0)) {
+        return false
+    }
+    return is_pascal_rest(name, i)
+}
+
+fn is_pascal_rest(name: Text, i: Int) -> Bool {
+    if i >= name.len() {
+        return true
+    }
+    let ch = name.at(i)
+    if is_upper(ch) || is_lower(ch) || is_digit(ch) {
+        return is_pascal_rest(name, i + 1)
+    }
+    return false
+}
+
+fn escape(text: Text, i: Int, out: Text) -> Text {
+    if i >= text.len() {
+        return out
+    }
+    let ch = text.at(i)
+    if ch == "\"" {
+        return escape(text, i + 1, out + "\\\"")
+    }
+    if ch == "\\" {
+        return escape(text, i + 1, out + "\\\\")
+    }
+    if ch == "\n" {
+        return escape(text, i + 1, out + "\\n")
+    }
+    if ch == "\t" {
+        return escape(text, i + 1, out + "\\t")
+    }
+    return escape(text, i + 1, out + ch)
+}
+
+fn fail(message: Text) {
+    let file = PATH
+    if PATH == "-" {
+        file = "<stdin>"
+    }
+    print("{\"contract_version\":1,\"ok\":false,\"file\":\"" + escape(file, 0, "") + "\",\"parse_error\":{\"line\":1,\"col\":1,\"message\":\"" + escape(message, 0, "") + "\"},\"findings\":[]}")
+    exit(2)
+}
+
+fn rule_enabled(rule: Text) -> Bool {
+    return ("," + RULES + ",").index_of("," + rule + ",") >= 0
+}
+
+fn add_finding(rule: Text, message: Text, line: Int, col: Int, length: Int, hint: Text) {
+    if !rule_enabled(rule) {
+        return
+    }
+    if COUNT > 0 {
+        FINDINGS = FINDINGS + ","
+    }
+    let severity = "warning"
+    if STRICT {
+        severity = "error"
+    }
+    FINDINGS = FINDINGS + "{\"rule\":\"" + rule + "\",\"severity\":\"" + severity + "\",\"message\":\"" + message + "\",\"line\":" + line.to_text() + ",\"col\":" + col.to_text() + ",\"length\":" + length.to_text() + ",\"hint\":\"" + hint + "\"}"
+    COUNT = COUNT + 1
+}
+
+fn check_name(kind: Text, name: Text, pos: Int) {
+    if name == "_" {
+        return
+    }
+    let col = pos - LINE_START + 1
+    if kind == "error" {
+        if !is_pascal(name, 1) {
+            add_finding("naming", "error name '" + name + "' is not PascalCase", LINE, col, name.len(), "rename to '" + to_pascal(name, 0, "", true) + "'")
+        }
+        return
+    }
+    if !is_snake(name, 0, false) {
+        let label = "function"
+        if kind == "let" {
+            label = "variable"
+        } else if kind == "macro" {
+            label = "macro"
+        }
+        add_finding("naming", label + " name '" + name + "' is not snake_case", LINE, col, name.len(), "rename to '" + to_snake(name, 0, "") + "'")
+    }
+}
+
+fn mark_terminated(kind: Text) {
+    if DEPTH == 0 {
+        return
+    }
+    DEPTH_STATE = DEPTH_STATE.slice(0, DEPTH - 1) + kind + DEPTH_STATE.slice(DEPTH, DEPTH_STATE.len())
+}
+
+fn parse_error(message: Text, pos: Int) {
+    if PARSE_ERROR != "" {
+        return
+    }
+    PARSE_ERROR = message
+    PERROR_LINE = LINE
+    PERROR_COL = pos - LINE_START + 1
+}
+
+fn find_newline(borrow source: Text, pos: Int) -> Int {
+    if pos >= source.len() {
+        return source.len()
+    }
+    if source.at(pos) == "\n" {
+        return pos
+    }
+    return find_newline(source, pos + 1)
+}
+
+fn skip_inline_space(borrow source: Text, pos: Int, end: Int) -> Int {
+    if pos >= end {
+        return pos
+    }
+    let ch = source.at(pos)
+    if ch == " " || ch == "\t" {
+        return skip_inline_space(source, pos + 1, end)
+    }
+    return pos
+}
+
+fn trim_end(borrow source: Text, start: Int, end: Int) -> Int {
+    if end <= start {
+        return start
+    }
+    let ch = source.at(end - 1)
+    if ch == " " || ch == "\t" {
+        return trim_end(source, start, end - 1)
+    }
+    return end
+}
+
+fn ident_end(borrow source: Text, pos: Int, end: Int) -> Int {
+    if pos >= end {
+        return pos
+    }
+    if is_ident_char(source.at(pos)) {
+        return ident_end(source, pos + 1, end)
+    }
+    return pos
+}
+
+fn number_end(borrow source: Text, pos: Int, end: Int) -> Int {
+    if pos >= end {
+        return pos
+    }
+    let ch = source.at(pos)
+    if is_digit(ch) || ch == "_" {
+        return number_end(source, pos + 1, end)
+    }
+    return pos
+}
+
+fn string_scan(borrow source: Text, pos: Int, end: Int) -> Int {
+    if pos >= end {
+        parse_error("unterminated string", pos)
+        return end
+    }
+    let ch = source.at(pos)
+    if ch == "\\" {
+        return string_scan(source, pos + 2, end)
+    }
+    if ch == "\"" {
+        return pos + 1
+    }
+    return string_scan(source, pos + 1, end)
+}
+
+fn string_end(borrow source: Text, pos: Int, end: Int) -> Int {
+    return string_scan(source, pos + 1, end)
+}
+
+fn check_unreachable(borrow source: Text, start: Int, end: Int) {
+    if DEPTH == 0 {
+        return
+    }
+    let state = DEPTH_STATE.at(DEPTH - 1)
+    if state != "r" && state != "t" {
+        return
+    }
+    let pos = skip_inline_space(source, start, end)
+    if pos >= end {
+        return
+    }
+    let ch = source.at(pos)
+    if ch == "}" || ch == "{" {
+        return
+    }
+    if ch == "/" && source.at(pos + 1) == "/" {
+        return
+    }
+    let last = trim_end(source, pos, end)
+    if last <= pos {
+        return
+    }
+    let message = "unreachable statement after throw"
+    if state == "r" {
+        message = "unreachable statement after return"
+    }
+    add_finding("unreachable", message, LINE, pos - LINE_START + 1, last - pos, "remove the statement or move it before the return")
+}
+
+fn handle_word(word: Text, pos: Int) {
+    if EXPECT == "throw" {
+        EXPECT = ""
+        return
+    }
+    if EXPECT == "fn" || EXPECT == "let" || EXPECT == "macro" || EXPECT == "error" {
+        check_name(EXPECT, word, pos)
+        EXPECT = ""
+        return
+    }
+    if word == "fn" || word == "let" || word == "macro" || word == "error" {
+        EXPECT = word
+        return
+    }
+    if word == "return" {
+        mark_terminated("r")
+        EXPECT = ""
+        return
+    }
+    if word == "throw" {
+        mark_terminated("t")
+        EXPECT = "throw"
+        return
+    }
+}
+
+fn handle_string(borrow source: Text, pos: Int, end: Int) {
+    let after = string_end(source, pos, end)
+    if PARSE_ERROR != "" {
+        return
+    }
+    if EXPECT == "throw" {
+        add_finding("throw-text", "throw with a text literal", LINE, pos - LINE_START + 1, after - pos, "declare an error and throw its variant")
+    }
+    EXPECT = ""
+    scan_line(source, after, end)
+}
+
+fn open_block() {
+    DEPTH = DEPTH + 1
+    DEPTH_STATE = DEPTH_STATE + "0"
+}
+
+fn close_block(pos: Int) {
+    if DEPTH == 0 {
+        parse_error("unexpected '}'", pos)
+        return
+    }
+    DEPTH = DEPTH - 1
+    DEPTH_STATE = DEPTH_STATE.slice(0, DEPTH)
+}
+
+fn scan_line(borrow source: Text, pos: Int, end: Int) {
+    if PARSE_ERROR != "" {
+        return
+    }
+    if pos >= end {
+        return
+    }
+    let ch = source.at(pos)
+    if ch == " " || ch == "\t" {
+        scan_line(source, pos + 1, end)
+        return
+    }
+    if ch == "/" && source.at(pos + 1) == "/" {
+        return
+    }
+    if ch == "\"" {
+        handle_string(source, pos, end)
+        return
+    }
+    if is_ident_start(ch) {
+        let after = ident_end(source, pos, end)
+        handle_word(source.slice(pos, after), pos)
+        scan_line(source, after, end)
+        return
+    }
+    if is_digit(ch) {
+        let after = number_end(source, pos, end)
+        EXPECT = ""
+        scan_line(source, after, end)
+        return
+    }
+    if ch == "{" {
+        EXPECT = ""
+        open_block()
+        scan_line(source, pos + 1, end)
+        return
+    }
+    if ch == "}" {
+        EXPECT = ""
+        close_block(pos)
+        scan_line(source, pos + 1, end)
+        return
+    }
+    if ch == "(" {
+        PARENS = PARENS + 1
+        EXPECT = ""
+        scan_line(source, pos + 1, end)
+        return
+    }
+    if ch == ")" {
+        if PARENS == 0 {
+            parse_error("unexpected ')'", pos)
+            return
+        }
+        PARENS = PARENS - 1
+        EXPECT = ""
+        scan_line(source, pos + 1, end)
+        return
+    }
+    EXPECT = ""
+    scan_line(source, pos + 1, end)
+}
+
+fn scan_lines(borrow source: Text, start: Int) {
+    if PARSE_ERROR != "" {
+        return
+    }
+    if start >= source.len() {
+        return
+    }
+    if LINE > 10000 {
+        fail("too many lines")
+    }
+    let end = find_newline(source, start)
+    if end - start > 2048 {
+        fail("line is too long")
+    }
+    check_unreachable(source, start, end)
+    scan_line(source, start, end)
+    EXPECT = ""
+    if PARSE_ERROR != "" {
+        return
+    }
+    if end < source.len() {
+        LINE = LINE + 1
+        LINE_START = end + 1
+        scan_lines(source, end + 1)
+    }
+}
+
+fn arg_end(borrow input: Text, start: Int) -> Int {
+    let rest = input.slice(start, input.len())
+    let offset = rest.index_of("\n")
+    if offset < 0 {
+        return input.len()
+    }
+    return start + offset
+}
+
+fn arg_next(borrow input: Text, start: Int) -> Int {
+    let end = arg_end(input, start)
+    if end >= input.len() {
+        return input.len()
+    }
+    return end + 1
+}
+
+fn parse_args(borrow input: Text, start: Int) {
+    if start >= input.len() {
+        return
+    }
+    let end = arg_end(input, start)
+    let arg = input.slice(start, end)
+    let next = arg_next(input, start)
+    if arg == "--json" {
+        JSON = true
+        parse_args(input, next)
+        return
+    }
+    if arg == "--strict" {
+        STRICT = true
+        parse_args(input, next)
+        return
+    }
+    if arg == "--rules" {
+        if next >= input.len() {
+            fail("missing value for --rules")
+        }
+        let value_end = arg_end(input, next)
+        let value = input.slice(next, value_end)
+        if value == "" {
+            RULES = "throw-text,naming,unreachable"
+        } else {
+            RULES = value
+        }
+        parse_args(input, arg_next(input, next))
+        return
+    }
+    if arg == "" {
+        parse_args(input, next)
+        return
+    }
+    if PATH == "" {
+        PATH = arg
+        parse_args(input, next)
+        return
+    }
+    fail("unexpected argument")
+}
+
+fn validate_rules(rules: Text, start: Int) {
+    if start >= rules.len() {
+        return
+    }
+    let rest = rules.slice(start, rules.len())
+    let offset = rest.index_of(",")
+    let end = rules.len()
+    if offset >= 0 {
+        end = start + offset
+    }
+    let item = rules.slice(start, end)
+    if item != "throw-text" && item != "naming" && item != "unreachable" {
+        fail("unknown rule '" + item + "'")
+    }
+    if offset < 0 {
+        return
+    }
+    validate_rules(rules, end + 1)
+}
+
+fn report() {
+    let file = PATH
+    if PATH == "-" {
+        file = "<stdin>"
+    }
+    if PARSE_ERROR != "" {
+        print("{\"contract_version\":1,\"ok\":false,\"file\":\"" + escape(file, 0, "") + "\",\"parse_error\":{\"line\":" + PERROR_LINE.to_text() + ",\"col\":" + PERROR_COL.to_text() + ",\"message\":\"" + escape(PARSE_ERROR, 0, "") + "\"},\"findings\":[]}")
+        exit(1)
+    }
+    let ok = true
+    if STRICT && COUNT > 0 {
+        ok = false
+    }
+    let ok_text = "false"
+    if ok {
+        ok_text = "true"
+    }
+    print("{\"contract_version\":1,\"ok\":" + ok_text + ",\"file\":\"" + escape(file, 0, "") + "\",\"parse_error\":null,\"findings\":[" + FINDINGS + "]}")
+    if COUNT > 0 {
+        exit(1)
+    }
+    exit(0)
+}
+
+fn main() {
+    let args = read_args()
+    parse_args(args, 0)
+    if !JSON {
+        fail("missing --json")
+    }
+    if PATH == "" {
+        fail("missing path")
+    }
+    validate_rules(RULES, 0)
+    let source = ""
+    if PATH == "-" {
+        source = read_stdin()
+    } else {
+        if !file_exists(PATH) {
+            fail("cannot read " + PATH)
+        }
+        source = read_text(PATH)
+    }
+    if source.len() > 65536 {
+        fail("input is too large")
+    }
+    scan_lines(source, 0)
+    if PARSE_ERROR == "" {
+        if DEPTH > 0 {
+            parse_error("unclosed block", source.len())
+        } else if PARENS > 0 {
+            parse_error("unclosed parenthesis", source.len())
+        }
+    }
+    report()
+}

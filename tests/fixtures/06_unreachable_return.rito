@@ -1,0 +1,8 @@
+fn value() -> Int {
+    return 1
+    print("never")
+}
+
+fn main() {
+    print(value())
+}

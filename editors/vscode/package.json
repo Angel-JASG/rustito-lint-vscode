@@ -1,0 +1,67 @@
+{
+  "name": "rustito-lint",
+  "displayName": "rustito lint",
+  "description": "Linter de rustito para VS Code, con diagnosticos de throw-text, naming y unreachable",
+  "version": "0.1.0",
+  "publisher": "alpyr",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://git.alpyr.net/Angel-JASG/rustito-lint-vscode"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Linters"
+  ],
+  "activationEvents": [
+    "onLanguage:rustito"
+  ],
+  "main": "./out/extension.js",
+  "icon": "./media/icon.png",
+  "contributes": {
+    "languages": [
+      {
+        "id": "rustito",
+        "aliases": [
+          "rustito",
+          "Rito"
+        ],
+        "extensions": [
+          ".rito"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "rustito.lint.file",
+        "title": "rustito: lint file"
+      }
+    ],
+    "configuration": {
+      "title": "rustito lint",
+      "properties": {
+        "rustito.lint.path": {
+          "type": "string",
+          "default": "ritolint",
+          "description": "Ruta al binario ritolint. Por defecto se busca en PATH."
+        },
+        "rustito.lint.strict": {
+          "type": "boolean",
+          "default": false,
+          "description": "Convierte los hallazgos en errores y hace que ok sea false."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "vscode:prepublish": "npm run compile"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.80.0",
+    "typescript": "^5.4.0"
+  }
+}

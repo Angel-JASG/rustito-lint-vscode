@@ -1,0 +1,7 @@
+error bad_name {
+    Empty
+}
+
+fn main() {
+    print("x")
+}

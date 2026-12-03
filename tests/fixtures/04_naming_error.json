@@ -1,0 +1,1 @@
+{"contract_version":1,"ok":true,"file":"tests/fixtures/04_naming_error.rito","parse_error":null,"findings":[{"rule":"naming","severity":"warning","message":"error name 'bad_name' is not PascalCase","line":1,"col":7,"length":8,"hint":"rename to 'BadName'"}]}

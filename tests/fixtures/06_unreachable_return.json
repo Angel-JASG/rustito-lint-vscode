@@ -1,0 +1,1 @@
+{"contract_version":1,"ok":true,"file":"tests/fixtures/06_unreachable_return.rito","parse_error":null,"findings":[{"rule":"unreachable","severity":"warning","message":"unreachable statement after return","line":3,"col":5,"length":14,"hint":"remove the statement or move it before the return"}]}

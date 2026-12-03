@@ -1,0 +1,7 @@
+fn GetUser() -> Text {
+    return "Ana"
+}
+
+fn main() {
+    print(GetUser())
+}

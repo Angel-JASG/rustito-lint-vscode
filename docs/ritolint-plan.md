@@ -1,8 +1,9 @@
 # Plan de ritolint en rustito
 
-Estado del repo: `main` solo contiene `README.md` y `LICENSE` (`77d01ad`). No existe
-`crates/ritolint`, ni fixtures, ni el oraculo Rust que describia el plan original. Este
-documento sustituye ese plan y es autocontenido.
+Estado del repo: `main` partia de `README.md` y `LICENSE` (`77d01ad`). No existe
+`crates/ritolint`, ni el oraculo Rust que describia el plan original. Este documento
+sustituye ese plan y queda como contrato de la implementacion actual en
+`rito/ritolint.rito`.
 
 ## Objetivo
 
@@ -48,12 +49,14 @@ ritolint <ruta|-> --json [--rules id,id,...] [--strict]
 - `-` lee de `read_stdin()`; cualquier otra ruta usa `read_text`.
 - Sin `--json`: `exit(2)`. No hay modo humano.
 - `--rules` vacio o ausente: las tres reglas. Si aparece un id desconocido o no
-  implementado: `exit(2)`.
+  implementado: JSON con `ok: false` y `exit(2)`.
 - `--strict`: convierte todos los hallazgos a `severity: "error"`.
 - Si `!file_exists(ruta)` o la lectura falla: `exit(2)`.
-- Limite de entrada: 65536 caracteres y 10000 lineas. Si se supera, `exit(2)` con un
-  mensaje en stderr. Es necesario porque el scanner usa recursion y rustito compila en
-  debug.
+- Limites de entrada: 65536 caracteres, 10000 lineas y 2048 caracteres por linea. Si se
+  supera alguno, se imprime un JSON con `ok: false` y `parse_error`, y se sale con 2. Es
+  necesario porque el scanner usa recursion y rustito compila en debug.
+- Los errores de uso y E/S no van a stderr: rustito no tiene una primitiva de stderr. Se
+  emite un JSON con `parse_error` y se sale con 2.
 
 ## Contrato JSON
 
@@ -70,7 +73,7 @@ ritolint <ruta|-> --json [--rules id,id,...] [--strict]
 - `parse_error` es `null` o `{"line":1,"col":1,"message":"..."}`.
 - `hint` puede faltar si la regla no lo define; el resto de campos es obligatorio.
 - Codigos de salida: 0 limpio, 1 hallazgos o error de sintaxis, 2 uso o E/S.
-- Solo JSON en stdout. Los errores de uso van a stderr.
+- Solo JSON en stdout. Los errores de uso van en el JSON de `parse_error`.
 
 ## Reglas v0.2
 
@@ -135,7 +138,7 @@ Sin listas ni bucles, el diseno es recursion con estado en parametros y globales
 
 ## Fixtures
 
-Crear `tests/fixtures/` con estos ocho casos y su `.json` esperado:
+`tests/fixtures/` contiene estos ocho casos y su `.json` esperado:
 
 | Archivo | Cubre |
 | --- | --- |
@@ -148,15 +151,15 @@ Crear `tests/fixtures/` con estos ocho casos y su `.json` esperado:
 | `07_unreachable_throw.rito` | throw-text y sentencia tras `throw` |
 | `08_combined.rito` | Las tres reglas y orden estable |
 
-Cada `.json` se escribe a mano revisando el fuente; no se genera con el propio linter.
-`scripts/check.sh` debe:
+Cada `.json` se reviso a mano contra el fuente. `scripts/check.sh` hace:
 
 1. `rustito check rito/ritolint.rito`
 2. `rustito build rito/ritolint.rito --out-dir build/ritolint`
 3. Recorrer los fixtures, ejecutar el binario con `--json --rules
    throw-text,naming,unreachable`, comparar con el `.json` ignorando `file` si la ruta
    difiere, y fallar si no coincide.
-4. `npm ci && npm run compile` en `editors/vscode` si existe `package.json`.
+4. `npm ci && npm run compile` en `editors/vscode` si existe `package.json`, mas
+   comprobaciones de `--strict`, reglas desconocidas, `parse_error` y stdin.
 
 Si algun dia aparece el oraculo Rust, anadir `scripts/diff-vs-ref.sh` y comparar ambos. No
 se inventa ahora.

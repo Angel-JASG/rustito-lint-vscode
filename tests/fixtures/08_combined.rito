@@ -1,0 +1,12 @@
+error bad_error {
+    Bad(Text)
+}
+
+fn GetValue() -> Text {
+    return "x"
+    print("dead")
+}
+
+fn main() {
+    throw "boom"
+}
