@@ -165,11 +165,14 @@ fn is_statement_end(ch: Text) -> Bool {
     if is_lower(ch) || is_upper(ch) || is_digit(ch) || ch == "_" {
         return true
     }
-    return ch == "}" || ch == ")" || ch == "\"" || ch == "?"
+    return ch == "}" || ch == ")" || ch == "]" || ch == "{" || ch == "\"" || ch == "?"
 }
 
 fn is_statement_start(ch: Text) -> Bool {
-    return is_ident_start(ch) || ch == "\""
+    if is_ident_start(ch) || is_digit(ch) || ch == "\"" || ch == "(" {
+        return true
+    }
+    return ch == "-" || ch == "!"
 }
 
 fn is_path_char(ch: Text) -> Bool {
@@ -179,7 +182,7 @@ fn is_path_char(ch: Text) -> Bool {
     if is_lower(ch) || is_upper(ch) || is_digit(ch) {
         return true
     }
-    return "/._-: \\+@,=~[]()".index_of(ch) >= 0
+    return "/._-: \\+@,=~[]()#&%$!?*;'<>^`{|}\"".index_of(ch) >= 0
 }
 
 fn is_safe_rules(rules: Text, i: Int) -> Bool {

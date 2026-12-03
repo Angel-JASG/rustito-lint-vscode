@@ -92,6 +92,66 @@ case "$filtered" in
     *'"rule":"throw-text"'*) fail "--rules naming devuelve throw-text" ;;
 esac
 
+no_value="$("$BIN" tests/fixtures/02_naming_fn.rito --json --rules || true)"
+case "$no_value" in
+    *'"rule":"naming"'*) ;;
+    *) fail "--rules sin valor no aplica las tres reglas" ;;
+esac
+no_value_json="$("$BIN" tests/fixtures/02_naming_fn.rito --rules --json || true)"
+case "$no_value_json" in
+    *'"rule":"naming"'*) ;;
+    *) fail "--rules seguido de --json no aplica las tres reglas" ;;
+esac
+
+bad_path="/tmp/opencode/ritolint$(printf '\t')bad.rito"
+printf 'fn Bad() {\n    return\n}\n' >"$bad_path"
+set +e
+bad_path_output="$("$BIN" "$bad_path" --json)"
+bad_path_code=$?
+set -e
+rm -f "$bad_path"
+if [ "$bad_path_code" -ne 2 ]; then
+    fail "una ruta con tab debe salir con 2, salio con $bad_path_code"
+fi
+case "$bad_path_output" in
+    *'"message":"invalid path"'*) ;;
+    *) fail "una ruta con tab no devuelve invalid path" ;;
+esac
+
+many="$(mktemp)"
+i=0
+while [ "$i" -lt 2001 ]; do
+    echo x >>"$many"
+    i=$((i + 1))
+done
+set +e
+many_output="$("$BIN" "$many" --json)"
+many_code=$?
+set -e
+rm -f "$many"
+if [ "$many_code" -ne 2 ]; then
+    fail "2001 lineas debe salir con 2, salio con $many_code"
+fi
+case "$many_output" in
+    *'"message":"too many lines"'*) ;;
+    *) fail "2001 lineas no devuelve too many lines" ;;
+esac
+
+large="$(mktemp)"
+head -c 65537 /dev/zero | tr '\0' 'x' >"$large"
+set +e
+large_output="$("$BIN" "$large" --json)"
+large_code=$?
+set -e
+rm -f "$large"
+if [ "$large_code" -ne 2 ]; then
+    fail "mas de 65536 caracteres debe salir con 2, salio con $large_code"
+fi
+case "$large_output" in
+    *'"message":"input is too large"'*) ;;
+    *) fail "un archivo grande no devuelve input is too large" ;;
+esac
+
 set +e
 "$BIN" >/dev/null 2>&1
 usage_code=$?

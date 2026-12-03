@@ -238,8 +238,8 @@ function publish(document: vscode.TextDocument, report: Report): void {
         finding.col,
       );
       const requested = positiveInt(finding.length, 1);
-      const length = Math.max(Math.min(requested, maxCol - col), 1);
-      const range = new vscode.Range(line, col, line, col + length);
+      const end = Math.min(col + requested, maxCol);
+      const range = new vscode.Range(line, col, line, end);
       const severity =
         finding.severity === "error"
           ? vscode.DiagnosticSeverity.Error

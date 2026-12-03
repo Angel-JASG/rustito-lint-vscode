@@ -60,10 +60,13 @@ ritolint <ruta|-> --json [--rules id,id,...] [--strict]
   supera alguno, se imprime un JSON con `ok: false` y `parse_error`, y se sale con 2.
 - Se acepta CRLF: `\r` se trata como blanco al final de linea y no genera `unreachable`.
 - `--` termina los flags; lo que venga despues es la ruta.
-- La ruta y `--rules` se validan contra caracteres seguros. Una ruta o regla con
-  caracteres de control se rechaza con `exit(2)` antes de construir el JSON.
-- Los errores de uso y E/S no van a stderr: rustito no tiene una primitiva de stderr. Se
-  emite un JSON con `parse_error` y se sale con 2.
+- La ruta y `--rules` se validan contra caracteres seguros. Una ruta con caracteres de
+  control o no ASCII, o una regla con caracteres fuera de `[a-z_,-]`, se rechaza con
+  `exit(2)` antes de construir el JSON.
+- Los errores de uso o de archivo inexistente no van a stderr: rustito no tiene una
+  primitiva de stderr. Se emite un JSON con `parse_error` y se sale con 2. Un fallo de
+  lectura de un archivo existente se trata como archivo vacio y sale 0 (limitacion de
+  `read_text`).
 
 ## Contrato JSON
 
@@ -79,7 +82,8 @@ ritolint <ruta|-> --json [--rules id,id,...] [--strict]
 - Orden estable: `line`, `col`, `rule`.
 - `parse_error` es `null` o `{"line":1,"col":1,"message":"..."}`.
 - `hint` puede faltar si la regla no lo define; el resto de campos es obligatorio.
-- Codigos de salida: 0 limpio, 1 hallazgos o error de sintaxis, 2 uso o E/S.
+- Codigos de salida: 0 limpio, 1 hallazgos o error de sintaxis, 2 uso o archivo
+  inexistente. Un fallo de lectura tras `file_exists` se trata como archivo vacio.
 - Solo JSON en stdout. Los errores de uso van en el JSON de `parse_error`.
 
 ## Reglas v0.2
