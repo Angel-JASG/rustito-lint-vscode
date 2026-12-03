@@ -52,8 +52,10 @@ ritolint <ruta|-> --json [--rules id,id,...] [--strict]
 - `--rules` vacio, ausente o sin valor: las tres reglas. Si aparece un id desconocido o
   no implementado: JSON con `ok: false` y `exit(2)`.
 - `--strict`: convierte todos los hallazgos a `severity: "error"`.
-- Si `!file_exists(ruta)` o la lectura falla: `exit(2)`.
-- Limites de entrada: 65536 caracteres, 10000 lineas y 2048 caracteres por linea. El
+- Si `!file_exists(ruta)`: JSON con `ok: false` y `exit(2)`. Si `read_text` falla,
+  devuelve `""` y no se distingue de un archivo vacio; queda documentado como limitacion
+  de las primitivas actuales.
+- Limites de entrada: 65536 caracteres, 2000 lineas y 2048 caracteres por linea. El
   limite de linea se comprueba dentro de `find_newline`, antes de agotar la pila. Si se
   supera alguno, se imprime un JSON con `ok: false` y `parse_error`, y se sale con 2.
 - Se acepta CRLF: `\r` se trata como blanco al final de linea y no genera `unreachable`.

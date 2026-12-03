@@ -519,7 +519,7 @@ fn scan_lines(borrow source: Text, start: Int) {
     if start >= source.len() {
         return
     }
-    if LINE > 10000 {
+    if LINE > 2000 {
         fail("too many lines")
     }
     let end = find_newline(source, start, start)

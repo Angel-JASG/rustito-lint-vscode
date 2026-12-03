@@ -90,6 +90,15 @@ function lint(document: vscode.TextDocument): void {
     .getConfiguration("rustito.lint")
     .get<boolean>("strict", false);
 
+  const text = document.getText();
+  if (text.length > 65536) {
+    collection.delete(document.uri);
+    void vscode.window.showWarningMessage(
+      "El archivo supera el limite de 65536 caracteres de ritolint.",
+    );
+    return;
+  }
+
   const args = ["-", "--json"];
   if (strict) {
     args.push("--strict");
@@ -139,7 +148,7 @@ function lint(document: vscode.TextDocument): void {
   child.stdin.on("error", () => {
     // El proceso puede cerrar stdin antes de que terminemos de escribir.
   });
-  child.stdin.end(document.getText());
+  child.stdin.end(text);
 }
 
 function handleOutput(
