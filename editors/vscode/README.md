@@ -73,3 +73,8 @@ conviene no mantener dos copias divergentes.
 
 La captura de esta prueba se anade cuando exista la grabacion. No se publica una imagen
 que no corresponda al comportamiento real.
+
+## Canon
+
+El canon vive en https://git.alpyr.net/Angel-JASG/rustito-lint-vscode. GitHub es un espejo
+de solo lectura. El procedimiento esta en `../docs/mirror.md`.

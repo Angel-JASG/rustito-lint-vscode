@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Incidencias y soporte en Kitzuna
+    url: https://git.alpyr.net/Angel-JASG/rustito-lint-vscode/issues
+    about: El canon vive en Kitzuna. Abre aqui tu incidencia o pull request.
